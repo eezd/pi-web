@@ -88,7 +88,8 @@ export async function checkFontPreferences(page) {
   // Changing font metrics must refit a draft without requiring another keystroke.
   await page.keyboard.press("Escape");
   const textarea = page.locator(".chat-input-textarea");
-  await textarea.fill("iiii llll mmmm wwww sample text ".repeat(12));
+  // Narrow glyphs give serif and monospace distinct line counts even with DejaVu defaults.
+  await textarea.fill("iiii llll ".repeat(36));
   await openSettings();
   await ui.fill("serif");
   const serifHeight = await textarea.evaluate((el) => el.clientHeight);
