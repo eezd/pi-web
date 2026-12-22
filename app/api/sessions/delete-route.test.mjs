@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +13,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const { POST: deleteSessionsRoute } = await jiti.import("./delete/route.ts");
 const { DELETE: deleteSessionRoute } = await jiti.import("./[id]/route.ts");
+const { createUsageReader, usageClock } = await jiti.import("../../../lib/token-usage-reader.ts");
 const { MAX_SESSION_DELETE_IDS } = await jiti.import("../../../lib/session-delete.ts");
 const { PROJECT_DELETE_IDS_PER_REQUEST } = await jiti.import("../../../lib/sidebar-actions.ts");
 const { invalidateSessionListCache, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
@@ -132,6 +133,67 @@ test("deletes a project's sessions in one request, with their subagents, keeping
   assert.equal(forkHeader.parentSession, keepRoot);
   // Pins and archive times go with the sessions; the others stay.
   assert.deepEqual(Object.keys(readSessionUiState().sessions), ["keep-root"]);
+});
+
+test("bulk deletion saves final usage from the parent and subagents before the first dashboard read", async t => {
+  const { dir, sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = "/work/alpha";
+  ids.push("root", "child");
+  const parent = await writeSession(sessionsDir, "root", { id: "root", cwd });
+  const child = await writeSession(sessionsDir, "child", { id: "child", cwd, subagentOf: { id: "root", path: parent } });
+  for (const [id, path] of [["root", parent], ["child", child]]) {
+    const entry = { type: "usage", kind: "cache_warm", id, timestamp: TIME, model: "example", usage: { input: 42 } };
+    await writeFile(path, JSON.stringify(entry) + "\n", { flag: "a" });
+  }
+  assert.equal((await post({ ids: ["root"] })).status, 200);
+  assert.ok(!existsSync(child) && !existsSync(parent));
+  const report = await createUsageReader(dir)(usageClock("UTC"));
+  assert.equal(report.buckets[0].input, 84);
+});
+
+test("a storage failure leaves the session file intact", async t => {
+  const { dir, sessionsDir, ids } = await scratchAgentDir(t);
+  ids.push("keep");
+  const path = await writeSession(sessionsDir, "keep", { id: "keep", cwd: "/work/alpha" });
+  ids.push("survivor");
+  const fork = await writeSession(sessionsDir, "fork", { id: "survivor", cwd: "/work/alpha", parentSession: path });
+  const original = readFileSync(fork, "utf8");
+  await writeFile(join(dir, "pi-web"), "not a directory");
+  const response = await post({ ids: ["keep"] });
+  assert.equal(response.status, 500);
+  assert.equal(existsSync(path), true);
+  assert.equal(readFileSync(fork, "utf8"), original, "a failed save must not detach the surviving fork");
+});
+
+test("damaged rows warn without losing valid usage or blocking a separate deletion", async t => {
+  const { dir, sessionsDir, ids } = await scratchAgentDir(t);
+  ids.push("bad", "good");
+  const bad = await writeSession(sessionsDir, "bad", { id: "bad", cwd: "/work/alpha" });
+  const good = await writeSession(sessionsDir, "good", { id: "good", cwd: "/work/alpha" });
+  const valid = { type: "usage", id: "valid", timestamp: TIME, model: "example", usage: { input: 42 } };
+  await writeFile(bad, '{"usage":\n' + JSON.stringify(valid) + "\n", { flag: "a" });
+  const response = await post({ ids });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.usagePartial, true);
+  assert.deepEqual(result.deleted.toSorted(), ["bad", "good"]);
+  assert.ok(!existsSync(bad) && !existsSync(good));
+  assert.equal((await createUsageReader(dir)(usageClock("UTC"))).buckets[0].input, 42);
+});
+
+test("an unscannable child keeps its family but not an unrelated root", { skip: process.platform === "win32" }, async t => {
+  const { dir, sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = "/work/alpha";
+  ids.push("parent", "side", "other");
+  const parent = await writeSession(sessionsDir, "parent", { id: "parent", cwd });
+  const target = await writeSession(dir, "outside", { id: "side", cwd, sideOf: { id: "parent" } });
+  const side = join(sessionsDir, "side.jsonl");
+  await symlink(target, side);
+  const other = await writeSession(sessionsDir, "other", { id: "other", cwd });
+  const result = await (await post({ ids: ["parent", "other"] })).json();
+  assert.deepEqual(result.unreadable, ["parent"]);
+  assert.deepEqual(result.deleted, ["other"]);
+  assert.ok(existsSync(parent) && existsSync(side) && !existsSync(other));
 });
 
 test("deletes one side chat alone, and still takes the rest with its parent", async (t) => {

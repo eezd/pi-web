@@ -30,6 +30,8 @@ export function registerNodeInstrumentation(): void {
   // Windows (#964). Start that import now, unawaited so register() stays fast:
   // the launcher opens the browser only once the first page is served, after
   // it (bin/browser-opener.js), and the routes reuse Node's cached module.
-  // A failure is left for the routes' own import to report.
-  import("@earendil-works/pi-coding-agent").catch(() => {});
+  // Backfill recorded usage and keep collecting independently of open tabs.
+  Promise.all([import("@earendil-works/pi-coding-agent"), import("@/lib/token-usage-reader")])
+    .then(([sdk, usage]) => usage.startUsageCollection(sdk.getAgentDir()))
+    .catch(error => console.error("[pi-web] Failed to start token usage collection", error));
 }

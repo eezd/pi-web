@@ -18,6 +18,7 @@ import { dirname, join } from "path";
 import { writeSessionFileAtomicSync } from "./atomic-file";
 import { abortSubagent, getRpcSession, getRpcSessionInfos, getRunningRpcSessionIds } from "./rpc-manager";
 import {
+  getAgentDir,
   invalidateSessionListCache,
   invalidateSessionManagerCache,
   invalidateSessionPathCache,
@@ -26,6 +27,7 @@ import {
   readSessionHeader,
   resolveSessionPath,
 } from "./session-reader";
+import { collectUsage } from "./token-usage-reader";
 import { sessionPathKey } from "./session-path";
 import { forgetSessionUiState } from "./session-ui-state";
 import { readSubagentRun, SUBAGENT_META_TYPE } from "./subagents";
@@ -43,6 +45,9 @@ export interface SessionDeleteResult {
   missing: string[];
   /** Named ids kept because a session of theirs runs (`keepRunning` only). */
   running: string[];
+  /** Requested roots kept because a family member could not be read. */
+  unreadable?: string[];
+  usagePartial?: boolean;
 }
 
 function addChild(childrenByParent: Map<string, string[]>, parentId: string, childId: string): void {
@@ -154,6 +159,31 @@ export async function deleteSessions(
       ?? await resolveSessionPath(deletedId);
     if (sessionPath) deletedPaths.set(deletedId, sessionPath);
   }
+  for (const deletedId of deletedSessionIds) {
+    try { await abortSubagent(deletedId); } catch { /* ordinary session, idle or completed */ }
+    await getRpcSession(deletedId)?.shutdown();
+  }
+  // No surviving fork may be re-parented until final usage is durable.
+  const usage = await collectUsage(getAgentDir(), [...deletedPaths.values()]);
+  const unreadable: string[] = [];
+  if (usage.unreadable.size) {
+    // Keep the entire connected family, including overlapping requested roots.
+    const kept = new Set<string>();
+    const parents = new Map<string, string>();
+    for (const [parent, children] of childrenByParent) {
+      for (const child of children) parents.set(child, parent);
+    }
+    const keep = (id: string) => {
+      if (!deletedSessionIds.delete(id)) return;
+      kept.add(id);
+      deletedPaths.delete(id);
+      const parent = parents.get(id);
+      if (parent) keep(parent);
+      for (const child of childrenByParent.get(id) ?? []) keep(child);
+    };
+    for (const [id, path] of deletedPaths) if (usage.unreadable.has(path)) keep(id);
+    for (const id of targets.keys()) if (kept.has(id)) unreadable.push(id);
+  }
   const deletedPathKeys = new Map([...deletedPaths.values()].map((path) => [sessionPathKey(path), path]));
 
   // A session left behind whose parent goes is re-attached to the nearest
@@ -238,10 +268,6 @@ export async function deleteSessions(
     }
   }
 
-  for (const deletedId of deletedSessionIds) {
-    try { await abortSubagent(deletedId); } catch { /* ordinary session, idle or completed */ }
-    await getRpcSession(deletedId)?.shutdown();
-  }
   for (const [deletedId, deletedPath] of deletedPaths) {
     try {
       unlinkSync(deletedPath);
@@ -258,5 +284,9 @@ export async function deleteSessions(
     console.warn(`[pi-web] could not clear the sidebar state of deleted sessions: ${errorMessage(error)}`);
   }
   invalidateSessionListCache();
-  return { deleted: [...deletedSessionIds], missing, running };
+  return {
+    deleted: [...deletedSessionIds], missing, running,
+    ...(unreadable.length ? { unreadable } : {}),
+    ...(usage.partial ? { usagePartial: true } : {}),
+  };
 }

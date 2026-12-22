@@ -331,6 +331,16 @@ test("opens markdown images in the shared image preview", () => {
   assert.match(remoteHtml, /<img[^>]+src="https:\/\/example\.com\/logo\.png"/);
 });
 
+test("sandbox artifacts resolve before sanitization without allowing arbitrary sandbox URLs", () => {
+  const html = renderMarkdown("[chart](sandbox:/mnt/data/chart.png) ![chart](sandbox:/mnt/data/chart.png)");
+  assert.match(html, /href="\/mnt\/data\/chart.png"/);
+  assert.match(html, /src="\/api\/files\/mnt\/data\/chart.png\?type=read"/);
+  assert.match(html, /aria-label="Preview image: chart"/);
+  for (const url of ["sandbox://example.org/image.png", "sandbox:/other/image.png", "sandbox:relative.png"]) {
+    assert.doesNotMatch(renderMarkdown(`![x](${url}) [x](${url})`), /src=|href=/);
+  }
+});
+
 test("keeps linked markdown images as links instead of nested preview buttons", () => {
   const html = renderMarkdown("[![diagram](docs/tmp/diagram.png)](https://example.com/docs)");
 

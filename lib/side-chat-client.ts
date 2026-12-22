@@ -32,13 +32,13 @@ export async function createSideChat(
   };
 }
 
-/** Delete one side chat or subagent session. Answers the failure to show, or null. */
-export async function deleteFamilyMember(sessionId: string): Promise<{ error: string } | null> {
+/** A partial usage import is a successful deletion with a warning. */
+export async function deleteFamilyMember(sessionId: string): Promise<{ error: string } | { usagePartial: true } | null> {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
     cache: "no-store",
   });
-  if (res.ok) return null;
-  const data = await res.json().catch(() => null) as { error?: string } | null;
+  const data = await res.json().catch(() => null) as { error?: string; usagePartial?: boolean } | null;
+  if (res.ok) return data?.usagePartial ? { usagePartial: true } : null;
   return { error: data?.error ?? `HTTP ${res.status}` };
 }

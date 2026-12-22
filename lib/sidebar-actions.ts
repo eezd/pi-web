@@ -149,6 +149,8 @@ export interface ProjectSessionsDeleteOutcome {
   deleted: string[];
   /** Root ids kept because they started running after the confirmation. */
   running: string[];
+  unreadable?: string[];
+  usagePartial?: boolean;
   /** Why a request failed; the parts sent before it were deleted. */
   error: string | null;
 }
@@ -156,17 +158,18 @@ export interface ProjectSessionsDeleteOutcome {
 /**
  * Deletes one session family: the server deletes its subagent sessions with it.
  * Drafts are kept in this browser's storage: they go with their sessions, only
- * once the server deleted them. `onDeleted` hears of the root either way.
+ * once the server deleted them. A missing root also leaves the sidebar.
  */
 export async function deleteSessionFamily(
   family: SessionFamily,
   fetchImpl: typeof fetch,
   onDeleted?: (sessionId: string) => void,
-): Promise<void> {
+): Promise<Response> {
   const session = family.root;
   const res = await fetchImpl(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
   if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
-  onDeleted?.(session.id);
+  if (res.ok || res.status === 404) onDeleted?.(session.id);
+  return res;
 }
 
 /**
@@ -187,7 +190,7 @@ export async function deleteProjectSessions(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: part }),
       });
-      const data = await res.json().catch(() => ({})) as { deleted?: string[]; running?: string[]; error?: string };
+      const data = await res.json().catch(() => ({})) as { deleted?: string[]; running?: string[]; unreadable?: string[]; usagePartial?: boolean; error?: string };
       if (!res.ok || !Array.isArray(data.deleted)) {
         outcome.error = data.error ?? `HTTP ${res.status}`;
         break;
@@ -196,6 +199,8 @@ export async function deleteProjectSessions(
       outcome.deleted.push(...data.deleted);
       outcome.deletedRoots.push(...part.filter((id) => deleted.has(id)));
       outcome.running.push(...(data.running ?? []));
+      if (data.unreadable?.length) (outcome.unreadable ??= []).push(...data.unreadable);
+      if (data.usagePartial) outcome.usagePartial = true;
     } catch (error) {
       outcome.error = errorMessage(error);
       break;

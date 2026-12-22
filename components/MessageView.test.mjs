@@ -39,6 +39,18 @@ function renderMessage(message, props = {}) {
   );
 }
 
+test("assistant artifact images use the local file reader with the source session only", () => {
+  const text = "![chart](sandbox:/mnt/data/my%20chart.png) ![remote](https://example.com/image.png)";
+  const html = renderMessage({ role: "assistant", content: [{ type: "text", text }] }, { sessionId: "source-session" });
+  assert.match(html, /src="\/api\/files\/mnt\/data\/my%20chart\.png\?type=read&amp;sessionId=source-session"/);
+  assert.match(html, /src="https:\/\/example.com\/image.png"/);
+  assert.doesNotMatch(html, /sandbox:/);
+  const streaming = renderMessage({ role: "assistant", content: [{ type: "text", text }] }, { sessionId: "source-session", isStreaming: true });
+  assert.match(streaming, /sessionId=source-session&amp;streaming=1/);
+  assert.match(streaming, /src="https:\/\/example.com\/image.png"/);
+  assert.doesNotMatch(html, /streaming=1/);
+});
+
 test("a collapsed grep card shows what was searched for", () => {
   const html = renderMessage({ role: "assistant", content: [{ type: "toolCall", toolCallId: "grep-preview", toolName: "grep", input: { path: "src", pattern: "TODO" } }] });
   assert.match(html, />TODO<\/span>/);

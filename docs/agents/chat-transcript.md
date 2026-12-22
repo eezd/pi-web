@@ -175,6 +175,10 @@ The body keeps the text's layout, as pi's TUI does (`MarkdownBody`'s `keepTextLa
 
 Files: `lib/markdown.ts` (`markdownClobberPrefix`, `rehypeMatchClobberedIds`, `jumpToMarkdownFragment`, the plugin lists), the `a` renderers of `components/MarkdownBody.tsx` and `components/FileViewer.tsx`, `lib/markdown-anchors.test.mjs`.
 
+## Local artifact images in replies
+
+`lib/markdown.ts` converts `sandbox:/mnt/data/` destinations to local absolute paths before sanitization. `components/MessageView.tsx` passes the assistant reply's session ID to `components/MarkdownBody.tsx` so local images and their previews use the same file reader as the file viewer. `StreamingReply` also supplies the session ID. A provisional local image URL carries `streaming=1` so the saved reply retries with a fresh URL if the file reference was unavailable during streaming. Remote images keep their original URL. Outside allowed roots, `lib/session-file-references-core.ts` requires a qualifying reference to the exact file, including for a sandbox destination. Never add the artifact directory to the allowed roots.
+
 ## Windows Markdown file links (`lib/markdown.ts`)
 - Markdown `link` and `definition` destinations matching `^/?[A-Za-z]:/` become `file:///C:/…` before rehype sanitization: otherwise a drive letter is rejected as an unknown URL scheme before the in-app file handler sees it. Chat, user messages and file previews share this rule. Only the prefix changes; Unicode, spaces, percent encoding, line/column suffixes and fragments retain their existing meaning. Raw HTML, code and direct image destinations are untouched, and the scheme allow-list stays fixed; renderers without an in-app file handler still filter out `file:` links.
 - A click resolves the rewritten link as any `file:///C:/…` one (`resolveLocalFileLink()`): `C:/reports/REPORT.md:12` opens at line 12, as does a POSIX `/home/me/a.md:12`. A `/C:/…` destination opens as `C:/…` too.

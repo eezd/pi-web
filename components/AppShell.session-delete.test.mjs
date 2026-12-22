@@ -94,11 +94,13 @@ test("a side chat's stored draft goes only once its delete succeeded", async () 
   const start = source.indexOf("  const handleDeleteFamilyMember = useCallback");
   const end = source.indexOf("\n  }, [", start);
   assert.notEqual(start, -1, "handleDeleteFamilyMember callback not found");
-  for (const refusal of [null, { error: "HTTP 500" }]) {
+  for (const result of [null, { usagePartial: true }, { error: "HTTP 500" }]) {
     const cleared = [];
+    const warnings = [];
     const context = vm.createContext({
       useCallback: (callback) => callback,
-      deleteFamilyMember: async () => refusal,
+      deleteFamilyMember: async () => result,
+      setUsageWarning: id => warnings.push(id),
       clearDraft: (id) => cleared.push(id),
       handleCloseFileTab() {},
       selectedSessionRef: { current: null },
@@ -108,7 +110,8 @@ test("a side chat's stored draft goes only once its delete succeeded", async () 
     });
     const handleDeleteFamilyMember = vm.runInContext(stripTypeScriptTypes(`${source.slice(start, end)}\n  }, []);\nhandleDeleteFamilyMember`), context);
     const error = await handleDeleteFamilyMember("side-chat", { id: "main" });
-    assert.equal(error, refusal?.error ?? null);
-    assert.deepEqual(cleared, refusal ? [] : ["side-chat"]);
+    assert.equal(error, result?.error ?? null);
+    assert.deepEqual(cleared, result?.error ? [] : ["side-chat"]);
+    assert.equal(warnings.length, result?.usagePartial ? 1 : 0);
   }
 });

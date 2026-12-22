@@ -115,18 +115,19 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
   const { deleteSessionFamily } = await jiti.import("../lib/sidebar-actions.ts");
   const { clearDraft, getDraft, setDraft } = await jiti.import("@/lib/draft-store");
   const ids = ["main", "side", "worker", "other"];
-  for (const ok of [true, false]) {
+  for (const status of [200, 404, 500]) {
+    const ok = status === 200;
     for (const id of ids) setDraft(id, { value: `draft of ${id}`, images: [] });
     const deleted = [];
     await deleteSessionFamily(
       { root: session("main"), subagents: [session("side"), session("worker")] },
-      async () => ({ ok }),
+      async () => new Response(null, { status }),
       (id) => deleted.push(id),
     );
     const cleared = ids.filter((id) => getDraft(id) === null);
     ids.forEach(clearDraft);
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ["main"]);
+    assert.deepEqual(deleted, ok || status === 404 ? ["main"] : []);
   }
   // The row's Delete goes through it.
   assert.match(callbackBody("performDelete"), /await deleteSessionFamily\(family, fetch, onSessionDeleted\);/);

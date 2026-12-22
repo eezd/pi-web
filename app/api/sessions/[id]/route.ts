@@ -212,11 +212,14 @@ export async function DELETE(
 ) {
   const { id } = await params;
   try {
-    const { missing } = await deleteSessions([id]);
+    const { missing, unreadable, usagePartial } = await deleteSessions([id]);
     if (missing.length > 0) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true });
+    if (unreadable?.length) {
+      return NextResponse.json({ error: "Could not read session usage. Session files were kept." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, usagePartial });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

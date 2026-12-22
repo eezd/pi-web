@@ -1856,12 +1856,18 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     if (session.transient) return;
     setConfirmDeleteRootId((current) => (current === session.id ? null : current));
     try {
-      await deleteSessionFamily(family, fetch, onSessionDeleted);
+      const response = await deleteSessionFamily(family, fetch, onSessionDeleted);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok && response.status !== 404) {
+        showToast(t("sidebar.deleteFailed", { error: data.error ?? `HTTP ${response.status}` }));
+      } else if (data.usagePartial) {
+        showToast(t("sidebar.usagePartial"));
+      }
       void loadSessions();
-    } catch {
-      // The row stays; the next refresh shows what happened.
+    } catch (error) {
+      showToast(t("sidebar.deleteFailed", { error: errorMessage(error) }));
     }
-  }, [loadSessions, onSessionDeleted]);
+  }, [loadSessions, onSessionDeleted, showToast, t]);
 
   // Only Shift skips the confirmation (Shift+click, Shift+Enter or Shift+D in the menu).
   const requestDelete = useCallback((family: SessionFamily, shiftKey: boolean) => {
@@ -2163,6 +2169,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       const count = outcome.deletedRoots.length;
       const parts = [count === 1 ? t("sidebar.deletedOneToast") : t("sidebar.deletedManyToast", { count })];
       if (outcome.running.length > 0) parts.push(t("sidebar.keptRunningToast", { count: outcome.running.length }));
+      if (outcome.unreadable?.length) parts.push(t("sidebar.keptUnreadable", { count: outcome.unreadable.length }));
+      if (outcome.usagePartial) parts.push(t("sidebar.usagePartial"));
       showToast(parts.join(" · "));
     } finally {
       deletingRunsRef.current.delete(runKey);

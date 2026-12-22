@@ -88,6 +88,7 @@ import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { PRESET_READ_ONLY } from "@/lib/tool-presets";
+import { SidebarToast } from "./SidebarToast";
 import { createSideChat, deleteFamilyMember } from "@/lib/side-chat-client";
 import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
@@ -106,6 +107,7 @@ const SettingsPanel = dynamic(() => import("./SettingsPanel").then((mod) => mod.
 const ProjectTrustDialog = dynamic(() => import("./ProjectTrustDialog").then((mod) => mod.ProjectTrustDialog), { ssr: false });
 const SystemPromptPanel = dynamic(() => import("./SystemPromptPanel").then((mod) => mod.SystemPromptPanel), { ssr: false });
 const ToolDefinitionsPanel = dynamic(() => import("./ToolDefinitionsPanel").then((mod) => mod.ToolDefinitionsPanel), { ssr: false });
+const TokenUsagePanel = dynamic(() => import("./TokenUsagePanel").then((mod) => mod.TokenUsagePanel), { ssr: false });
 const DebugPanel = dynamic(() => import("./DebugPanel").then((mod) => mod.DebugPanel), { ssr: false });
 const TerminalPanel = dynamic(() => import("./TerminalPanel").then((mod) => mod.TerminalPanel), { ssr: false });
 
@@ -283,6 +285,9 @@ export function AppShell() {
     setSearchTarget((current) => current === target ? null : current);
   }, []);
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usageWarning, setUsageWarning] = useState<number | null>(null);
+  const closeUsage = useCallback(() => setUsageOpen(false), []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsModelsTarget, setSettingsModelsTarget] = useState<ModelsSettingsTarget | null>(null);
   // The plain Settings button opens a phone's Settings on its list of sections; shortcuts open theirs.
@@ -1666,7 +1671,8 @@ export function AppShell() {
   // fresh composer).
   const handleDeleteFamilyMember = useCallback(async (sessionId: string, root: SessionInfo): Promise<string | null> => {
     const result = await deleteFamilyMember(sessionId);
-    if (result) return result.error;
+    if (result && "error" in result) return result.error;
+    if (result?.usagePartial) setUsageWarning(Date.now());
     clearDraft(sessionId);
     handleCloseFileTab(`agent:${sessionId}`);
     if (selectedSessionRef.current?.id === sessionId) {
@@ -1889,7 +1895,7 @@ export function AppShell() {
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
         onSessionsChange={handleSessionsChange}
       />
-      <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
+      <div className="sidebar-shortcuts" style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
         {([
           ["models", translate("common.models")],
           ["skills", translate("common.skills")],
@@ -1917,6 +1923,19 @@ export function AppShell() {
             </button>
           );
         })}
+        <button
+          type="button"
+          className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-[6px] rounded-lg text-[12px] text-text-muted hover:bg-bg-hover hover:text-text"
+          onClick={() => setUsageOpen(true)}
+          title={translate("usage.title")}
+          aria-label={translate("usage.title")}
+          aria-haspopup="dialog"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8" />
+          </svg>
+          <span>{translate("providerUsage.usage")}</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -3374,6 +3393,13 @@ export function AppShell() {
         </div>
       </div>
     </div>
+    {usageWarning !== null && (
+      <div className="fixed inset-x-0 bottom-3 z-[100] mx-auto max-w-lg">
+        <SidebarToast toast={{ id: usageWarning, message: translate("sidebar.usagePartial"), actions: [] }}
+          onDismiss={() => setUsageWarning(null)} dismissLabel={translate("sidebar.dismiss")} />
+      </div>
+    )}
+    {usageOpen && <TokenUsagePanel onClose={closeUsage} />}
     {settingsSection && (
       <SettingsPanel
         cwd={projectTrustCwd}

@@ -1,5 +1,20 @@
 /* Session sidebar: tabs or the files below the sessions, project groups, session rows, files. */
 
+.sidebar-shortcuts { container: shortcuts / inline-size; }
+.sidebar-shortcuts > button { white-space: nowrap; }
+@container shortcuts (max-width: 340px) {
+  .sidebar-shortcuts:lang(ru) > button[aria-haspopup] > span { display: none; }
+}
+@container shortcuts (max-width: 280px) {
+  .sidebar-shortcuts:lang(en) > button[aria-haspopup] > span { display: none; }
+}
+@container shortcuts (max-width: 239px) {
+  .sidebar-shortcuts:is(:lang(en), :lang(ru)) > button > span { display: none; }
+}
+@container shortcuts (max-width: 210px) {
+  .sidebar-shortcuts > button > span { display: none; }
+}
+
 /*
  * Session tree (components/SessionTree.tsx). Rows are absolutely positioned
  * by the virtualizer, which also sets each row's height inline from

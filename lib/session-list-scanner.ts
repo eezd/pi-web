@@ -324,7 +324,7 @@ interface LineScan {
  * Hand each newline-terminated line from `start` on to `onLine`, with the
  * offset just past its newline. Returns null when `onLine` returns false.
  */
-async function readLines(
+export async function readLines(
 	filePath: string,
 	start: number,
 	sample: Buffer,
@@ -491,14 +491,15 @@ export async function scanSessionFileInfo(
 	return (await scanSessionFile(filePath))?.info ?? null;
 }
 
-async function enumerateSessionFiles(sessionsDir: string): Promise<string[]> {
+export async function enumerateSessionFiles(sessionsDir: string, onError?: (error: unknown) => void): Promise<string[]> {
 	let dirs: Dirent[];
 	try {
 		const entries = await readdir(sessionsDir, { withFileTypes: true });
 		dirs = entries.filter(
 			(entry) => entry.isDirectory() || entry.isSymbolicLink(),
 		);
-	} catch {
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") onError?.(error);
 		return [];
 	}
 
@@ -509,7 +510,8 @@ async function enumerateSessionFiles(sessionsDir: string): Promise<string[]> {
 			for (const f of await readdir(dirPath)) {
 				if (f.endsWith(".jsonl")) files.push(join(dirPath, f));
 			}
-		} catch {
+		} catch (error) {
+			onError?.(error);
 			// unreadable project dir: same skip-as-absent semantics as the SDK
 		}
 	}
@@ -518,7 +520,7 @@ async function enumerateSessionFiles(sessionsDir: string): Promise<string[]> {
 
 const MAX_CONCURRENT_SCANS = 10;
 
-async function runPool<T>(items: T[], worker: (item: T) => Promise<void>) {
+export async function runPool<T>(items: T[], worker: (item: T) => Promise<void>) {
 	let next = 0;
 	const inFlight = new Set<Promise<void>>();
 	while (next < items.length || inFlight.size > 0) {

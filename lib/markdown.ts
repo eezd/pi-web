@@ -806,23 +806,29 @@ function rehypeMatchClobberedIds(): (tree: unknown) => void {
 // form are restored, so the prefix cannot unwrap anything else.
 const BARE_FILE_LINE_PROTECTED = "file:bare-file-line:";
 
-function rewriteHrefs(rewrite: (href: string) => string): () => (tree: unknown) => void {
+function rewriteFileUrls(rewrite: (href: string) => string, rewriteSrc?: (src: string) => string): () => (tree: unknown) => void {
   return () => (tree: unknown): void => {
     const visit = (node: SanitizedNode): void => {
       if (!node || typeof node !== "object") return;
       const href = node.properties?.href;
       if (node.type === "element" && typeof href === "string") node.properties!.href = rewrite(href);
+      const src = node.properties?.src;
+      if (rewriteSrc && node.type === "element" && typeof src === "string") node.properties!.src = rewriteSrc(src);
       for (const child of node.children ?? []) visit(child);
     };
     visit(tree as SanitizedNode);
   };
 }
 
-const rehypeProtectBareFileLinks = rewriteHrefs((href) => (
-  BARE_FILE_LINE_HREF.test(href) ? BARE_FILE_LINE_PROTECTED + href : href
-));
+// Normalize only local sandbox artifacts before sanitizing. Never allow the
+// sandbox scheme itself through to the DOM or treat a host as a local path.
+const localArtifact = (url: string) => url.replace(/^sandbox:(?=\/mnt\/data\/)/, "");
+const rehypeProtectBareFileLinks = rewriteFileUrls(
+  href => BARE_FILE_LINE_HREF.test(href) ? BARE_FILE_LINE_PROTECTED + href : localArtifact(href),
+  localArtifact,
+);
 
-const rehypeRestoreBareFileLinks = rewriteHrefs((href) => {
+const rehypeRestoreBareFileLinks = rewriteFileUrls((href) => {
   const bare = href.startsWith(BARE_FILE_LINE_PROTECTED) ? href.slice(BARE_FILE_LINE_PROTECTED.length) : "";
   return BARE_FILE_LINE_HREF.test(bare) ? bare : href;
 });

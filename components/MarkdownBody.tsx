@@ -6,7 +6,7 @@ import type { Element, Root } from "hast";
 import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { resolveLocalFileHref, resolveLocalFileLink, shouldOpenLocalFileInApp, type FileLinkTarget } from "@/lib/file-links";
-import { encodeFilePathForApi } from "@/lib/file-paths";
+import { getFileApiUrl } from "@/hooks/useFileWatch";
 import { isAudioPath, isVideoPath } from "@/lib/file-types";
 import { isExternalMarkdownHref, jumpToMarkdownFragment, markdownAppUrlTransform, markdownDocumentRehypePlugins, markdownRehypePlugins, markdownRemarkPlugins, markdownTextLayoutRemarkPlugins, markdownUrlTransform, markdownUserRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { parseFenceBlock, splitMarkdownBlocks } from "@/lib/markdown-blocks";
@@ -23,6 +23,7 @@ interface MarkdownBodyProps {
   className?: string;
   isStreaming?: boolean;
   cwd?: string;
+  sourceSessionId?: string;
   onOpenFile?: (filePath: string, target?: FileLinkTarget) => void;
   /** A document reader's own links: relative paths and `#headings` stay in the reader. */
   onNavigateLink?: (href: string) => void;
@@ -36,14 +37,20 @@ function MarkdownImage({
   src,
   alt,
   cwd,
+  sourceSessionId,
+  isStreaming,
   ...props
-}: ComponentProps<"img"> & ExtraProps & { cwd?: string }) {
+}: ComponentProps<"img"> & ExtraProps & { cwd?: string; sourceSessionId?: string; isStreaming?: boolean }) {
   const insideLink = useContext(MarkdownLinkContext);
+  const [pendingSrc, setPendingSrc] = useState<string>();
   delete props.node;
   const href = typeof src === "string" ? src : undefined;
   const filePath = href ? resolveLocalFileHref(href, cwd) : null;
+  // A new outside-root reference may only become readable once Pi saves the
+  // message. Give the committed image a fresh request after a streaming miss.
+  const provisional = isStreaming && filePath && sourceSessionId;
   const mediaSrc = filePath
-    ? `/api/files/${encodeFilePathForApi(filePath)}?type=read`
+    ? getFileApiUrl(filePath, "read", sourceSessionId, provisional ? { streaming: 1 } : undefined)
     : href;
   // `![](take.wav)` is how a model shows a sound or clip it made, and an <img>
   // cannot play it. The file API already streams both with range requests.
@@ -55,9 +62,12 @@ function MarkdownImage({
   if (isVideoPath(mediaPath)) {
     return <video controls playsInline preload="metadata" src={mediaSrc} aria-label={label} />;
   }
+  // Keep the alt text in place of a broken image until the committed render.
+  if (provisional && pendingSrc === mediaSrc) return <>{alt}</>;
+  const onError = provisional ? () => setPendingSrc(mediaSrc) : undefined;
   // Dynamic local paths are served directly by the file API.
   // eslint-disable-next-line @next/next/no-img-element
-  const image = <img src={mediaSrc} alt={alt ?? ""} loading="lazy" {...props} />;
+  const image = <img src={mediaSrc} alt={alt ?? ""} loading="lazy" onError={onError} {...props} />;
   if (!mediaSrc || insideLink) return image;
   return (
     <ImagePreview src={mediaSrc} alt={alt ?? ""} className="markdown-image">
@@ -157,7 +167,7 @@ function renderFence(lang: string, code: string, isStreaming: boolean | undefine
   return <CodeBlock code={code} lang={lang} isStreaming={isStreaming} />;
 }
 
-export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
+export const MarkdownBody = memo(function MarkdownBody({ children, className, isStreaming, cwd, sourceSessionId, onOpenFile, onNavigateLink, keepLineBreaks, keepTextLayout }: MarkdownBodyProps) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(children), [children]);
   // A streaming reply grows by a few characters per chunk; parsing all of it
   // each time made a long reply quadratic. Its finished blocks keep their
@@ -239,7 +249,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
       );
     },
     img(props) {
-      return <MarkdownImage cwd={cwd} {...props} />;
+      return <MarkdownImage {...props} cwd={cwd} sourceSessionId={sourceSessionId} isStreaming={isStreaming} />;
     },
     ol({ node, start, style, ...props }) {
       // An outside marker wider than the list's start padding is clipped by
@@ -263,7 +273,7 @@ export const MarkdownBody = memo(function MarkdownBody({ children, className, is
         </div>
       );
     },
-  }), [cwd, isStreaming, onOpenFile, onNavigateLink]);
+  }), [cwd, isStreaming, onOpenFile, onNavigateLink, sourceSessionId]);
 
   return (
     <div className={["markdown-body", "markdown-bidi", className].filter(Boolean).join(" ")}>

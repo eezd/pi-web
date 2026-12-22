@@ -12,6 +12,7 @@ Local browser UI for the [pi coding agent](https://github.com/earendil-works/pi)
 
 ## Features
 
+- **Token usage** opens beside Settings in the sidebar. Filter by local day, calendar month and provider/model. The dashboard refreshes every 10 seconds while visible. Costs are estimates based on recorded usage, and forked copies count once.
 - **Session workspace**: browse, resume, rename, export, and delete conversations grouped by project, with running state, context usage, cost, and compaction details.
 - **Two ways to branch**: **New session** creates an independent session file from an earlier message; **Edit from here** creates a branch inside the current session.
 - **Reference another session**: type `#` in the composer, choose a conversation, and include its bounded transcript as historical context in your message.
@@ -62,6 +63,12 @@ pi-web update [--check] # update a global npm install
 ```
 
 To update, run `pi-web stop`, then `pi-web update` (or run the same install command again). To uninstall, run `npm uninstall -g @eezd/pi-web`.
+
+### Token usage history
+
+Pi Web stores usage in `pi-web/token-usage.sqlite` under `PI_CODING_AGENT_DIR` (default `~/.pi/agent`). Back up this file to preserve totals for deleted sessions. It contains timestamps, model identifiers, token counts, reported cost and deduplication metadata. Chat text and session paths are excluded.
+
+Pi Web imports existing sessions at startup and checks for changes 30 seconds after each scan. Each distinct usage event is recorded once, even across repeated scans. The dashboard uses M for millions and B for billions, with exact totals on hover. Deleting a session through Pi Web saves its final usage first. A database failure stops deletion. Pi Web keeps unreadable sessions and their associated session family. If only individual records are damaged, it saves the readable usage, completes deletion and warns in the sidebar. Sessions already gone before the first import and files removed outside Pi Web between scans cannot be recovered from the ledger.
 
 ## Configuration
 
