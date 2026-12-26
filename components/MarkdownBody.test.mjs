@@ -12,7 +12,8 @@ const jiti = createJiti(import.meta.url, {
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
 const { cacheMermaidSvg, clearMermaidSvgCache, mermaidSvgCacheKey } = await jiti.import("./MermaidBlock.tsx");
 const { loadPrismLanguage } = await jiti.import("@/lib/prism-languages");
-const { normalizeDisplayMath, markdownPreviewRemarkPlugins, markdownPreviewRehypePlugins, markdownRemarkPlugins, markdownRehypePlugins } = await jiti.import("../lib/markdown.ts");
+const { loadKatex, normalizeDisplayMath, markdownPreviewRemarkPlugins, markdownPreviewRehypePlugins, markdownRemarkPlugins, markdownRehypePlugins } = await jiti.import("@/lib/markdown");
+await loadKatex();
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 function renderMarkdown(markdown, props = {}) {
@@ -338,6 +339,16 @@ test("sandbox artifacts resolve before sanitization without allowing arbitrary s
   assert.match(html, /aria-label="Preview image: chart"/);
   for (const url of ["sandbox://example.org/image.png", "sandbox:/other/image.png", "sandbox:relative.png"]) {
     assert.doesNotMatch(renderMarkdown(`![x](${url}) [x](${url})`), /src=|href=/);
+  }
+});
+
+test("shows an image at a Windows drive path through the file API (#2159)", () => {
+  for (const props of [{ cwd: "D:/repro" }, { cwd: "D:/repro", onOpenFile: undefined }]) {
+    const html = renderMarkdown("![rel](image.png)\n\n![abs](<D:/repro/image.png>)", props);
+    const sources = [...html.matchAll(/<img[^>]+src="([^"]*)"/g)].map((match) => match[1]);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[1], sources[0]);
+    assert.match(sources[1], /^\/api\/files\/.+\?type=read$/);
   }
 });
 

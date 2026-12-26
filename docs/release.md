@@ -54,25 +54,25 @@ git status --short --branch
 
 不要在日常开发目录运行生产构建，以免污染 `.next`。构建和 E2E 由发布 runner 的全新 checkout 完成。
 
-本次同步后的 `package.json` 和 `package-lock.json` 准备为 `0.23.0-custom.1`。提交发布配置和代码后，为该提交创建标签：
+本次同步后的 `package.json` 和 `package-lock.json` 版本为 `0.25.0-custom.1`。提交发布配置和代码后，为该提交创建标签。
 
 ```bash
-git tag -a v0.23.0-custom.1 -m "Release v0.23.0-custom.1"
-git push origin main v0.23.0-custom.1
+git tag -a v0.25.0-custom.1 -m "Release v0.25.0-custom.1"
+git push origin main v0.25.0-custom.1
 ```
 
 之后在干净的 checkout 上，保持上游基础版本、递增自有修订号：
 
 ```bash
 npm run release
-# 例如 0.23.0-custom.1 → 0.23.0-custom.2
+# 例如 0.25.0-custom.1 → 0.25.0-custom.2
 ```
 
 实际同步上游新版本后，指定基础版本：
 
 ```bash
-npm run release -- 0.23.0
-# → 0.23.0-custom.1
+npm run release -- 0.25.0
+# → 0.25.0-custom.1
 ```
 
 该命令同时更新 package/lockfile、创建 `Release v<version>` 提交和 annotated tag，不会 push。发布前确认目标版本未占用：
